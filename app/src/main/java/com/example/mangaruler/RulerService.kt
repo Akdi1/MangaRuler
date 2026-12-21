@@ -708,4 +708,33 @@ class RulerService : Service() {
                     paint
                 )
 
-                i
+                
+                if (longTick) {
+                    canvas.drawText(
+                        "$i",
+                        centerX - 22f * density,
+                        y + 4f * density,
+                        textPaint
+                    )
+                }
+            }
+
+            val middleY = h / 2f
+
+            canvas.drawCircle(
+                centerX,
+                middleY,
+                5f * density,
+                middlePaint
+            )
+
+            canvas.drawText(
+                "50%",
+                centerX,
+                middleY - 10f * density,
+                textPaint
+            )
+        }
+    }
+}
+
