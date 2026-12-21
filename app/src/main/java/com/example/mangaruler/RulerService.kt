@@ -5,11 +5,12 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.view.*
-import android.widget.FrameLayout
-import android.widget.TextView
+import android.widget.*
+import kotlin.math.abs
 
 class RulerService : Service() {
 
@@ -25,6 +26,7 @@ class RulerService : Service() {
     }
 
     private lateinit var wm: WindowManager
+
     private val allViews = mutableListOf<View>()
     private val guideViews = mutableListOf<View>()
 
@@ -53,6 +55,7 @@ class RulerService : Service() {
                 "Manga Ruler",
                 NotificationManager.IMPORTANCE_LOW
             )
+
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
@@ -65,7 +68,10 @@ class RulerService : Service() {
             )
         } else {
             @Suppress("DEPRECATION")
-            registerReceiver(receiver, android.content.IntentFilter(REFRESH))
+            registerReceiver(
+                receiver,
+                android.content.IntentFilter(REFRESH)
+            )
         }
     }
 
@@ -118,29 +124,36 @@ class RulerService : Service() {
             this,
             1,
             Intent(this, RulerService::class.java).setAction(action),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
         )
 
         val stop = PendingIntent.getService(
             this,
             2,
             Intent(this, RulerService::class.java).setAction(STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
         )
 
         val builder =
-            if (Build.VERSION.SDK_INT >= 26)
+            if (Build.VERSION.SDK_INT >= 26) {
                 Notification.Builder(this, CHANNEL)
-            else
+            } else {
                 @Suppress("DEPRECATION")
                 Notification.Builder(this)
+            }
 
         return builder
             .setSmallIcon(android.R.drawable.ic_menu_crop)
             .setContentTitle("Manga Ruler")
             .setContentText("مسطرة المانهوا")
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_view, label, pi)
+            .addAction(
+                android.R.drawable.ic_menu_view,
+                label,
+                pi
+            )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "إيقاف",
@@ -150,9 +163,9 @@ class RulerService : Service() {
     }
 
     private fun windowType(): Int {
-        return if (Build.VERSION.SDK_INT >= 26)
+        return if (Build.VERSION.SDK_INT >= 26) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else {
+        } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
@@ -196,31 +209,17 @@ class RulerService : Service() {
         )
 
         addVerticalRuler()
-        addFloatingButton("☷", 170) {
-            hidden = !hidden
-            updateGuideVisibility()
-        }
 
-        addFloatingButton("📷", 95) {
-            val hideIntent = Intent(
-                this,
-                RulerService::class.java
-            ).setAction(HIDE_ALL)
-
-            startService(hideIntent)
-
-            val captureIntent = Intent(
-                this,
-                CaptureActivity::class.java
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-            startActivity(captureIntent)
-        }
-
+        // زر التحكم العائم الوحيد
+        addFloatingButton()
+        
         updateGuideVisibility()
     }
 
-    private fun addHorizontalRuler(key: String, initialY: Int) {
+    private fun addHorizontalRuler(
+        key: String,
+        initialY: Int
+    ) {
         val density = resources.displayMetrics.density
         val touchHeight = (34 * density).toInt()
 
@@ -327,39 +326,249 @@ class RulerService : Service() {
         guideViews.add(ruler)
     }
 
-    private fun addFloatingButton(
-        symbol: String,
-        bottomMargin: Int,
-        action: () -> Unit
-    ) {
+    // إنشاء الزر الدائري العائم
+    private fun addFloatingButton() {
         val density = resources.displayMetrics.density
 
-        val button = TextView(this).apply {
-            text = symbol
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xDD20242B.toInt())
-            setOnClickListener { action() }
-        }
+        val sizeDp = prefs.getInt("buttonSize", 44)
+            .coerceIn(32, 64)
 
-        val size = (54 * density).toInt()
+        val opacity = prefs.getInt("buttonOpacity", 70)
+            .coerceIn(10, 100)
+
+        val size = (sizeDp * density).toInt()
+
+        val button = ToggleIconView(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(42, 46, 55))
+            }
+
+            alpha = opacity / 100f
+            contentDescription = "إخفاء أو إظهار المسطرة"
+        }
 
         val lp = baseParams(
             size,
             size,
             Gravity.END or Gravity.BOTTOM,
-            x = (12 * density).toInt(),
-            y = (bottomMargin * density).toInt()
+            x = prefs.getInt(
+                "buttonX",
+                (12 * density).toInt()
+            ),
+            y = prefs.getInt(
+                "buttonY",
+                (170 * density).toInt()
+            )
         )
+
+        button.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var startX = 0
+            private var startY = 0
+            private var moved = false
+
+            private val touchSlop =
+                ViewConfiguration.get(this@RulerService)
+                    .scaledTouchSlop
+
+            override fun onTouch(
+                v: View?,
+                event: MotionEvent
+            ): Boolean {
+
+                when (event.action) {
+
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        startX = lp.x
+                        startY = lp.y
+                        moved = false
+                        return true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+
+                        if (abs(dx) > touchSlop ||
+                            abs(dy) > touchSlop) {
+                            moved = true
+                        }
+
+                        if (moved) {
+                            val maxX = (
+                                resources.displayMetrics.widthPixels - size
+                            ).coerceAtLeast(0)
+
+                            val maxY = (
+                                resources.displayMetrics.heightPixels - size
+                            ).coerceAtLeast(0)
+
+                            lp.x = (
+                                startX - dx.toInt()
+                            ).coerceIn(0, maxX)
+
+                            lp.y = (
+                                startY - dy.toInt()
+                            ).coerceIn(0, maxY)
+
+                            wm.updateViewLayout(button, lp)
+                        }
+
+                        return true
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        val duration =
+                            event.eventTime - event.downTime
+
+                        if (moved) {
+                            prefs.edit()
+                                .putInt("buttonX", lp.x)
+                                .putInt("buttonY", lp.y)
+                                .apply()
+
+                        } else if (
+                            duration >= ViewConfiguration.getLongPressTimeout()
+                        ) {
+                            openButtonSettings(button, lp)
+
+                        } else {
+                            hidden = !hidden
+                            updateGuideVisibility()
+                        }
+
+                        return true
+                    }
+
+                    MotionEvent.ACTION_CANCEL -> return true
+                }
+
+                return true
+            }
+        })
 
         wm.addView(button, lp)
         allViews.add(button)
     }
 
+    // إعدادات حجم الزر وشفافيته
+    private fun openButtonSettings(
+        button: View,
+        lp: WindowManager.LayoutParams
+    ) {
+        val density = resources.displayMetrics.density
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                (20 * density).toInt(),
+                (12 * density).toInt(),
+                (20 * density).toInt(),
+                (8 * density).toInt()
+            )
+        }
+
+        val sizeLabel = TextView(this).apply {
+            text = "حجم الزر: ${prefs.getInt("buttonSize", 44)}"
+            textSize = 16f
+        }
+
+        val sizeSeek = SeekBar(this).apply {
+            max = 32
+            progress = prefs.getInt("buttonSize", 44) - 32
+        }
+
+        val opacityLabel = TextView(this).apply {
+            text = "الشفافية: ${prefs.getInt("buttonOpacity", 70)}%"
+            textSize = 16f
+        }
+
+        val opacitySeek = SeekBar(this).apply {
+            max = 90
+            progress = prefs.getInt("buttonOpacity", 70) - 10
+        }
+
+        layout.addView(sizeLabel)
+        layout.addView(sizeSeek)
+        layout.addView(opacityLabel)
+        layout.addView(opacitySeek)
+
+        sizeSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    val value = progress + 32
+                    sizeLabel.text = "حجم الزر: $value"
+
+                    val px = (value * density).toInt()
+                    lp.width = px
+                    lp.height = px
+
+                    try {
+                        wm.updateViewLayout(button, lp)
+                    } catch (_: Exception) {
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    prefs.edit()
+                        .putInt("buttonSize", sizeSeek.progress + 32)
+                        .apply()
+                }
+            }
+        )
+
+        opacitySeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    val value = progress + 10
+                    opacityLabel.text = "الشفافية: $value%"
+                    button.alpha = value / 100f
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    prefs.edit()
+                        .putInt(
+                            "buttonOpacity",
+                            opacitySeek.progress + 10
+                        )
+                        .apply()
+                }
+            }
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("إعدادات الزر العائم")
+            .setView(layout)
+            .setPositiveButton("حفظ") { _, _ ->
+                prefs.edit()
+                    .putInt("buttonSize", sizeSeek.progress + 32)
+                    .putInt("buttonOpacity", opacitySeek.progress + 10)
+                    .apply()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun updateGuideVisibility() {
         guideViews.forEach {
-            it.visibility = if (hidden) View.GONE else View.VISIBLE
+            it.visibility =
+                if (hidden) View.GONE else View.VISIBLE
         }
     }
 
@@ -388,6 +597,61 @@ class RulerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // أيقونة العين داخل الزر الدائري
+    private class ToggleIconView(context: Context) : View(context) {
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f * resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        private val pupilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+
+            val cx = width / 2f
+            val cy = height / 2f
+            val density = resources.displayMetrics.density
+
+            val path = Path().apply {
+                moveTo(cx - 12f * density, cy)
+                cubicTo(
+                    cx - 5f * density,
+                    cy - 10f * density,
+                    cx + 5f * density,
+                    cy - 10f * density,
+                    cx + 12f * density,
+                    cy
+                )
+                cubicTo(
+                    cx + 5f * density,
+                    cy + 10f * density,
+                    cx - 5f * density,
+                    cy + 10f * density,
+                    cx - 12f * density,
+                    cy
+                )
+            }
+
+            canvas.drawPath(path, paint)
+
+            canvas.drawCircle(
+                cx,
+                cy,
+                3.5f * density,
+                pupilPaint
+            )
+        }
+    }
+
+    // المسطرة العمودية
     private class VerticalRulerView(context: Context) : View(context) {
 
         private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -444,31 +708,4 @@ class RulerService : Service() {
                     paint
                 )
 
-                if (longTick) {
-                    canvas.drawText(
-                        "$i",
-                        centerX - 22f * density,
-                        y + 4f * density,
-                        textPaint
-                    )
-                }
-            }
-
-            val middleY = h / 2f
-
-            canvas.drawCircle(
-                centerX,
-                middleY,
-                5f * density,
-                middlePaint
-            )
-
-            canvas.drawText(
-                "50%",
-                centerX,
-                middleY - 10f * density,
-                textPaint
-            )
-        }
-    }
-}
+                i
