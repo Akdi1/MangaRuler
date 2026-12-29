@@ -2,7 +2,7 @@ name: Build Manga Ruler APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/pro-ruler]
   workflow_dispatch:
 
 jobs:

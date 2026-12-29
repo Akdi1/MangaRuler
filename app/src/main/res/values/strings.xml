@@ -1,0 +1,3 @@
+<resources>
+    <string name="screenshot_service_description">يُستعمل فقط لالتقاط لقطة الشاشة عند ضغط زر الكاميرا بعد إخفاء المسطرة. لا يقرأ محتوى الشاشة.</string>
+</resources>
