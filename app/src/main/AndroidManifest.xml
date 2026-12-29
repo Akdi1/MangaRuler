@@ -10,6 +10,7 @@
     <application
         android:theme="@style/AppTheme"
         android:label="Manga Ruler"
+        android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:allowBackup="false">
 
